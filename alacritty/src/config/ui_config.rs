@@ -138,7 +138,8 @@ impl UiConfig {
             drain_on_exit: false,
             env: HashMap::new(),
             #[cfg(target_os = "windows")]
-            escape_args: false,
+            // Same as the CLI path: config `shell.program`/`args` with spaces need quoting.
+            escape_args: true,
         }
     }
 

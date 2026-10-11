@@ -225,7 +225,10 @@ impl From<TerminalOptions> for PtyOptions {
             drain_on_exit: options.hold,
             env: HashMap::new(),
             #[cfg(target_os = "windows")]
-            escape_args: false,
+            // CLI `-e` args are re-joined into a single CreateProcess command line; quote
+            // args containing spaces so spaced paths (e.g. `alacritty -e python "C:\a b\x.py"`)
+            // survive the round-trip instead of being split at the first space.
+            escape_args: true,
         }
     }
 }
