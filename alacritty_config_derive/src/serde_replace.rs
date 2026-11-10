@@ -45,8 +45,8 @@ pub fn derive_recursive<T>(
     let GenericsStreams { unconstrained, constrained, .. } =
         crate::generics_streams(&generics.params);
     let (replace_arms, flatten) = match match_arms(&fields) {
-        Err(e) => return e.to_compile_error(),
         Ok(replace_arms) => replace_arms,
+        Err(e) => return e.to_compile_error(),
     };
 
     // With a flattened field, all keys unknown to this struct are forwarded to
@@ -116,40 +116,24 @@ fn match_arms<T>(
         let ident = field.ident.as_ref().expect("unreachable tuple struct");
         let literal = ident.to_string();
 
-        // Check if #[config(flattened)] attribute is present.
-        let flatten = field
-            .attrs
-            .iter()
-            .filter(|attr| (*attr).path().is_ident("config"))
-            .filter_map(|attr| attr.parse_args::<Attr>().ok())
-            .any(|parsed| parsed.ident.as_str() == "flatten");
+        // Check if `#[config(flatten)]` attribute is present.
+        if config_attrs(field).any(|parsed| parsed.ident.as_str() == "flatten") {
+            if flattened_field.is_some() {
+                return Err(Error::new(ident.span(), MULTIPLE_FLATTEN_ERROR));
+            }
 
-        if flatten && flattened_field.is_some() {
-            return Err(Error::new(ident.span(), MULTIPLE_FLATTEN_ERROR));
-        } else if flatten {
             flattened_field = Some(ident.clone());
             continue;
         }
 
         // Skip fields which are not part of the user configuration, just like
         // the deserializer does.
-        let skip = field
-            .attrs
-            .iter()
-            .filter(|attr| (*attr).path().is_ident("config"))
-            .filter_map(|attr| attr.parse_args::<Attr>().ok())
-            .any(|parsed| parsed.ident.as_str() == "skip");
-
-        if skip {
+        if config_attrs(field).any(|parsed| parsed.ident.as_str() == "skip") {
             continue;
         }
 
         // Extract all `#[config(alias = "...")]` attribute values.
-        let aliases = field
-            .attrs
-            .iter()
-            .filter(|attr| (*attr).path().is_ident("config"))
-            .filter_map(|attr| attr.parse_args::<Attr>().ok())
+        let aliases = config_attrs(field)
             .filter(|parsed| parsed.ident.as_str() == "alias")
             .map(|parsed| {
                 let value = parsed
@@ -174,4 +158,13 @@ fn match_arms<T>(
     }
 
     Ok((stream, flattened_field))
+}
+
+/// Iterate over all parsed `#[config(...)]` attributes of a field.
+fn config_attrs(field: &Field) -> impl Iterator<Item = Attr> + '_ {
+    field
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("config"))
+        .filter_map(|attr| attr.parse_args::<Attr>().ok())
 }

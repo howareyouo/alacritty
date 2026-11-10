@@ -163,26 +163,30 @@ fn push_escaped_arg(cmd: &mut String, arg: &str) {
     }
 }
 
+/// Build the command line passed to the child process, escaping the program and its arguments when
+/// [`Options::escape_args`] is set.
 fn cmdline(config: &Options) -> String {
     let default_shell = Shell::new("powershell".to_owned(), Vec::new());
     let shell = config.shell.as_ref().unwrap_or(&default_shell);
 
     let mut cmd = String::new();
-    if config.escape_args {
-        push_escaped_arg(&mut cmd, &shell.program);
-    } else {
-        cmd.push_str(&shell.program);
-    }
+    push_arg(&mut cmd, &shell.program, config.escape_args);
 
     for arg in &shell.args {
         cmd.push(' ');
-        if config.escape_args {
-            push_escaped_arg(&mut cmd, arg);
-        } else {
-            cmd.push_str(arg)
-        }
+        push_arg(&mut cmd, arg, config.escape_args);
     }
+
     cmd
+}
+
+/// Append a single command line argument, escaping it when requested.
+fn push_arg(cmd: &mut String, arg: &str, escape: bool) {
+    if escape {
+        push_escaped_arg(cmd, arg);
+    } else {
+        cmd.push_str(arg);
+    }
 }
 
 /// Converts the string slice into a Windows-standard representation for "W"-

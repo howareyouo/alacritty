@@ -60,41 +60,8 @@ impl<R: Read + Send + 'static> UnblockedReader<R> {
         });
 
         // Spawn the reader thread.
-        spawn_named("alacritty-tty-reader-thread", move || {
-            let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
-            let mut context = Context::from_waker(&waker);
-
-            loop {
-                // Read from the reader into the pipe.
-                match writer.poll_fill(&mut context, &mut source) {
-                    Poll::Ready(Ok(0)) => {
-                        // Either the pipe is closed or the reader is at its EOF.
-                        // In any case, we are done.
-                        return;
-                    },
-
-                    Poll::Ready(Ok(_)) => {
-                        // Keep reading.
-                        continue;
-                    },
-
-                    Poll::Ready(Err(e)) if e.kind() == io::ErrorKind::Interrupted => {
-                        // We were interrupted; continue.
-                        continue;
-                    },
-
-                    Poll::Ready(Err(e)) => {
-                        log::error!("error writing to pipe: {}", e);
-                        return;
-                    },
-
-                    Poll::Pending => {
-                        // We are now waiting on the other end to advance. Park the
-                        // thread until they do.
-                        thread::park();
-                    },
-                }
-            }
+        spawn_pipe_forwarder("alacritty-tty-reader-thread", move |context| {
+            writer.poll_fill(context, &mut source)
         });
 
         Self { interest, pipe: reader, first_register: true, _reader: PhantomData }
@@ -158,41 +125,8 @@ impl<W: Write + Send + 'static> UnblockedWriter<W> {
         });
 
         // Spawn the writer thread.
-        spawn_named("alacritty-tty-writer-thread", move || {
-            let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
-            let mut context = Context::from_waker(&waker);
-
-            loop {
-                // Write from the pipe into the writer.
-                match reader.poll_drain(&mut context, &mut sink) {
-                    Poll::Ready(Ok(0)) => {
-                        // Either the pipe is closed or the writer is full.
-                        // In any case, we are done.
-                        return;
-                    },
-
-                    Poll::Ready(Ok(_)) => {
-                        // Keep writing.
-                        continue;
-                    },
-
-                    Poll::Ready(Err(e)) if e.kind() == io::ErrorKind::Interrupted => {
-                        // We were interrupted; continue.
-                        continue;
-                    },
-
-                    Poll::Ready(Err(e)) => {
-                        log::error!("error writing to pipe: {}", e);
-                        return;
-                    },
-
-                    Poll::Pending => {
-                        // We are now waiting on the other end to advance. Park the
-                        // thread until they do.
-                        thread::park();
-                    },
-                }
-            }
+        spawn_pipe_forwarder("alacritty-tty-writer-thread", move |context| {
+            reader.poll_drain(context, &mut sink)
         });
 
         Self { interest, pipe: writer, _reader: PhantomData }
@@ -238,6 +172,41 @@ impl<W: Write + Send + 'static> Write for UnblockedWriter<W> {
 }
 
 struct ThreadWaker(thread::Thread);
+
+/// Spawn a thread forwarding data between a pipe and its source or sink.
+///
+/// `transfer` performs a single pipe operation, returning [`Poll::Pending`] when the other end has
+/// to make progress first.
+fn spawn_pipe_forwarder<F>(thread_name: &'static str, mut transfer: F)
+where
+    F: FnMut(&mut Context<'_>) -> Poll<io::Result<usize>> + Send + 'static,
+{
+    spawn_named(thread_name, move || {
+        let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
+        let mut context = Context::from_waker(&waker);
+
+        loop {
+            match transfer(&mut context) {
+                // Either the pipe is closed or the other end is done; in any case, we are done.
+                Poll::Ready(Ok(0)) => return,
+
+                // Keep transferring.
+                Poll::Ready(Ok(_)) => continue,
+
+                // We were interrupted; continue.
+                Poll::Ready(Err(e)) if e.kind() == io::ErrorKind::Interrupted => continue,
+
+                Poll::Ready(Err(e)) => {
+                    log::error!("error writing to pipe: {e}");
+                    return;
+                },
+
+                // We are now waiting on the other end to advance. Park the thread until they do.
+                Poll::Pending => thread::park(),
+            }
+        }
+    });
+}
 
 impl Wake for ThreadWaker {
     fn wake(self: Arc<Self>) {

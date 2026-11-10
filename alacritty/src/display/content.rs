@@ -415,9 +415,7 @@ impl RenderableCursor {
         let point = Point::default();
         Self { shape, cursor_color, text_color, width, point }
     }
-}
 
-impl RenderableCursor {
     pub fn new(
         point: Point<usize>,
         shape: CursorShape,

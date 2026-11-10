@@ -44,9 +44,7 @@ impl SelectionRange {
         assert!(start <= end);
         Self { start, end, is_block }
     }
-}
 
-impl SelectionRange {
     /// Check if a point lies within the selection.
     pub fn contains(&self, point: Point) -> bool {
         self.start.line <= point.line

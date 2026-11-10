@@ -130,7 +130,7 @@ impl Message {
     #[inline]
     fn pad_text(mut text: String, num_cols: usize) -> String {
         let padding_len = num_cols.saturating_sub(text.chars().count());
-        text.extend(vec![' '; padding_len]);
+        text.extend(std::iter::repeat_n(' ', padding_len));
         text
     }
 }
